@@ -1,0 +1,11 @@
+{
+  "package": "magpie-plugin-doubao-cli-acp",
+  "name": "Doubao CLI (ACP)",
+  "providers": [
+    "doubao-cli"
+  ],
+  "summary": {
+    "en": "Doubao CLI (豆包 CLI) as a magpie provider through ACP v1: drive the real local `doubao acp serve` agent so the model can read, edit and run in the agent's working directory.",
+    "zh": "把本机豆包 CLI（doubao）通过 ACP v1 接进 magpie：直接驱动官方 `doubao acp serve`，让模型能在 agent 的工作目录里读写文件、执行命令，而不是停留在云端沙箱。"
+  }
+}
