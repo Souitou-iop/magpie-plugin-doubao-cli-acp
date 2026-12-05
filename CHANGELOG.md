@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.7 — 2026-12-05
+
+- 发布改用 npm trusted publishing（OIDC）：workflow 不再需要 NPM_TOKEN，
+  也不受 bypass-2FA token 2027-01 起不能发布的影响。
+- npm job 用 Node 24（自带 npm 11，OIDC 发布需要 11.5.1+）。
+
 ## 0.2.6 — 2026-12-05
 
 - provider 的 `api` 从自定义 scheme `doubao-cli://local` 改成

@@ -124,28 +124,26 @@ jobs:
   npm:
     runs-on: ubuntu-latest
     needs: release
+    # Trusted publishing：GitHub 用 OIDC 向 npm 证明「我是这个仓库的这个 workflow」，
+    # 不需要 NPM_TOKEN，也不受 bypass-2FA token 2027-01 停用的影响。
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag || github.ref }}
+      # npm 11.5.1 起支持 OIDC 发布；Node 24 自带 npm 11
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-          registry-url: https://registry.npmjs.org
-      - name: Publish
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          node-version: 24
+      - name: Publish (trusted publishing)
         run: |
           set -euo pipefail
-          if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "::error title=NPM_TOKEN 未配置::在仓库 Settings → Secrets and variables → Actions 加 NPM_TOKEN；没有它 npm 步骤不能假装成功"
-            echo "✗ 缺少 NPM_TOKEN：npm 发布门禁失败（不是跳过）" >&2
-            exit 1
-          fi
+          npm config set registry https://registry.npmjs.org/
           VERSION=$(node -p "require('./package.json').version")
           NPM_NAME=$(node scripts/npm-name.mjs)
-          # 本地 release.mjs --npm 可能已经发过同一版；tag 推上来后 CI 再发会 E409。
-          # 同版本已存在 = 发布已完成，跳过且不把 workflow 弄红。
+          # 本地可能已经发过同一版；同版本已存在 = 发布已完成，跳过且不把 workflow 弄红。
           if npm view "$NPM_NAME@$VERSION" version >/dev/null 2>&1; then
             echo "::warning title=npm 版本已存在::$NPM_NAME@$VERSION 已在 npm；跳过重复发布"
             exit 0
@@ -159,8 +157,7 @@ jobs:
           code=$?
           set -e
           if [ "$code" -ne 0 ]; then
-            # 发布刚完成时 npm view 可能还看不到（staged），publish 会 E409；
-            # 等 5 秒再确认，同版本已在 npm 就当成功，不把 workflow 弄红。
+            # 发布刚完成时 npm view 可能还看不到（CDN 传播），等 5 秒再确认。
             sleep 5
             if npm view "$NPM_NAME@$VERSION" version >/dev/null 2>&1; then
               echo "::warning title=npm 版本已存在::$NPM_NAME@$VERSION 已发布；按成功处理"
