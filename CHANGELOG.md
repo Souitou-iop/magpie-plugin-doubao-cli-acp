@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.6 — 2026-12-05
+
+- provider 的 `api` 从自定义 scheme `doubao-cli://local` 改成
+  `https://doubao-cli.invalid/v1`：magpie 网关会校验 provider 协议，自定义 scheme
+  在部分路径上被拒成 `protocol must be http:, https: or s3:`。请求仍然全部由插件的
+  fetch 接管，`.invalid` 是保留 TLD，不会被解析或连上。
+
 ## 0.2.5 — 2026-12-05
 
 - 图标改用官方「豆包工作」App 的 1024px 原图：从 `DoubaoWork_Arm64_2.39.21.dmg`

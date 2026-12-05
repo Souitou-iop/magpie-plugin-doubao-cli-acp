@@ -17,8 +17,15 @@ export const NPM_CHAT = "@ai-sdk/openai-compatible"
 /** 默认走 OpenAI Responses；agent 客户端（Codex）原生用这套 */
 export const NPM = NPM_RESPONSES
 
-/** 只是给 magpie 看的占位地址，fetch 会接管 */
-export const API_BASE = "doubao-cli://local"
+/**
+ * 给 magpie 看的占位地址，请求都由插件的 fetch 接管。
+ *
+ * 必须是 http(s)：magpie 的网关会校验 provider 的协议，自定义 scheme
+ * （早先用的 `doubao-cli://local`）在部分路径上会被拒成
+ * `protocol must be http:, https: or s3:`。`.invalid` 是保留 TLD，
+ * 永远不会被真的解析或连上。
+ */
+export const API_BASE = "https://doubao-cli.invalid/v1"
 
 /** 未登录时也要有模型，否则卡片显示 0 models */
 export const DEFAULT_MODEL_ID = "auto"

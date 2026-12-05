@@ -1,6 +1,6 @@
 {
   "name": "magpie-plugin-doubao-cli-acp",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "Doubao CLI (豆包 CLI) as a magpie provider through ACP v1: drive the real local `doubao acp serve` agent over OpenAI Responses, with plan usage read from the Doubao web session.",
   "type": "module",
   "main": "./index.mjs",

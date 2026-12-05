@@ -4,6 +4,7 @@
 
 import path from "node:path"
 import {
+  API_BASE,
   DEFAULT_CONTEXT_WINDOW,
   DEFAULT_MODEL_ID,
   DEFAULT_OUTPUT_TOKENS,
@@ -29,7 +30,7 @@ export function modelEntry(id, name, { contextWindow = DEFAULT_CONTEXT_WINDOW, o
   return {
     id,
     name: name || id,
-    api: { id, url: "doubao-cli://local", npm },
+    api: { id, url: API_BASE, npm },
     status: "active",
     cost: { input: 0, output: 0, cache: { read: 0, write: 0 } },
     limit: { context: contextWindow, output: outputTokens },
