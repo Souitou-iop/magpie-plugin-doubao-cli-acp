@@ -32,7 +32,6 @@ jobs:
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
-          package-manager-cache: false
 
       - name: tag 必须对应 package.json，且提交已合进默认分支
         env:
@@ -133,7 +132,6 @@ jobs:
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
-          package-manager-cache: false
       - name: Publish
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
