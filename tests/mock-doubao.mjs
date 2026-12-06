@@ -108,6 +108,12 @@ if (argv[0] === "acp" && argv[1] === "serve") {
       return
     }
     if (msg.method === "session/set_config_option") {
+      // 记住设了什么，session/prompt 的回复里带出来，测试才能断言
+      const rec = sessions.get(msg.params?.sessionId)
+      if (rec) {
+        rec.config ??= {}
+        rec.config[msg.params?.configId] = msg.params?.value
+      }
       out({ jsonrpc: "2.0", id: msg.id, result: { configOptions } })
       return
     }
@@ -147,7 +153,9 @@ if (argv[0] === "acp" && argv[1] === "serve") {
             out({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "权限被拒绝。" } } } })
           }
         }
-        for (const piece of ["你好，", "这是 ACP 测试。"]) {
+        const applied = sessions.get(sessionId)?.config ?? {}
+        const said = `effort=${applied.effort ?? ""} model=${applied.model ?? ""}`
+        for (const piece of ["你好，", "这是 ACP 测试。", said]) {
           out({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: piece } } } })
         }
         out({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } })

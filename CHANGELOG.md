@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.8 — 2026-12-06
+
+- 修：模型条目不再声明 `reasoning: false`。以前每个模型都说自己不思考，magpie
+  因此不显示思考强度选择器；现在按 `doubao model list` 给的 `efforts` 写成
+  `capabilities.reasoning` + `variants`（low / medium / high / xhigh / max），
+  模型菜单里能选档位了。
+- 修：请求里的思考强度除了读 `reasoning_effort` / `reasoning.effort`，也读
+  magpie 网关的 `X-Magpie-Effort` 头，并折掉 `minimal`→`low` 这类别名；选中的
+  档位真正通过 ACP `session/set_config_option` 设到豆包 CLI 的会话上。
+- 未登录的兜底模型 `auto` 也带 low / medium / high 三档。
+
 ## 0.2.7 — 2026-12-05
 
 - 发布改用 npm trusted publishing（OIDC）：workflow 不再需要 NPM_TOKEN，

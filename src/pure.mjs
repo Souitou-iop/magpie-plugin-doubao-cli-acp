@@ -25,8 +25,35 @@ export function slugOfModelId(raw) {
     .replace(/^-|-$/g, "")
 }
 
-/** 一个 magpie 模型条目 */
-export function modelEntry(id, name, { contextWindow = DEFAULT_CONTEXT_WINDOW, outputTokens = DEFAULT_OUTPUT_TOKENS, npm = NPM } = {}) {
+/**
+ * 把 CLI 给的思考强度折成 magpie 能用的档位：去空、小写、去重、保序。
+ * 豆包 2.39.2 给的是 low/medium/high/xhigh/max 的子集。
+ */
+export function normalizeEfforts(list) {
+  const out = []
+  for (const item of Array.isArray(list) ? list : []) {
+    const level = String(item ?? "").trim().toLowerCase()
+    if (level && !out.includes(level)) out.push(level)
+  }
+  return out
+}
+
+/**
+ * 一个 magpie 模型条目。
+ *
+ * `efforts` 是这个模型在豆包 CLI 里能选的思考强度。magpie 只把
+ * `capabilities.reasoning` 为真、且 `variants` 有键的模型当成「可选强度」，
+ * 键名就是它列出的档位（internal/plugin/host.js → provider/plugins.go
+ * `if m.Reasoning { c.Efforts = m.Variants }`）。档位本身由 magpie 写成
+ * `reasoning_effort` 发给插件，所以这里的 variant 值留空。
+ */
+export function modelEntry(id, name, {
+  contextWindow = DEFAULT_CONTEXT_WINDOW,
+  outputTokens = DEFAULT_OUTPUT_TOKENS,
+  npm = NPM,
+  efforts = [],
+} = {}) {
+  const levels = normalizeEfforts(efforts)
   return {
     id,
     name: name || id,
@@ -39,19 +66,23 @@ export function modelEntry(id, name, { contextWindow = DEFAULT_CONTEXT_WINDOW, o
     modalities: { input: ["text"], output: ["text"] },
     capabilities: {
       temperature: false,
-      reasoning: false,
+      reasoning: levels.length > 0,
       toolcall: false,
       attachment: false,
       input: { text: true, image: false, audio: false, video: false, pdf: false },
       output: { text: true },
     },
+    ...(levels.length ? { variants: Object.fromEntries(levels.map((level) => [level, {}])) } : {}),
   }
 }
 
-/** 未登录时的兜底模型表：必须非空 */
+/** 未登录时的兜底模型表：必须非空。Auto 的档位就是 CLI 给的 low/medium/high */
 export function staticModels(options = {}) {
   return {
-    [DEFAULT_MODEL_ID]: modelEntry(DEFAULT_MODEL_ID, "豆包 CLI（当前账号默认）", options),
+    [DEFAULT_MODEL_ID]: modelEntry(DEFAULT_MODEL_ID, "豆包 CLI（当前账号默认）", {
+      efforts: ["low", "medium", "high"],
+      ...options,
+    }),
   }
 }
 
@@ -108,7 +139,7 @@ export function parseModelList(payload) {
 export function modelsMap(models, options = {}) {
   const out = {}
   for (const m of models) {
-    out[m.id] = modelEntry(m.id, m.name, options)
+    out[m.id] = modelEntry(m.id, m.name, { ...options, efforts: m.efforts ?? [] })
   }
   if (Object.keys(out).length === 0) return staticModels(options)
   return out
@@ -271,6 +302,33 @@ export function estimateTokensFromText(text) {
     else nonAscii++
   }
   return Math.ceil(ascii / 4 + nonAscii)
+}
+
+// 豆包 CLI 只认 low/medium/high/xhigh/max；别的客户端词折过来
+const EFFORT_ALIASES = {
+  minimal: "low",
+  low: "low",
+  medium: "medium",
+  high: "high",
+  xhigh: "xhigh",
+  max: "max",
+  none: "",
+  off: "",
+}
+
+/**
+ * 一次请求的思考强度，按优先级取：
+ * 1. 请求体 `reasoning_effort` / `reasoning.effort`（OpenAI、Responses）
+ * 2. magpie 的 `X-Magpie-Effort` 头（网关转发插件请求时带上）
+ * 3. 插件选项里设的默认值
+ * 认不出的词返回空串，交给 ACP 保持当前档位。
+ */
+export function resolveEffort({ body, headers, settings } = {}) {
+  const fromBody = body?.reasoning_effort ?? body?.reasoning?.effort ?? ""
+  const header = typeof headers?.get === "function" ? headers.get("x-magpie-effort") : ""
+  const raw = String(fromBody || header || settings?.effort || "").trim().toLowerCase()
+  if (!raw) return ""
+  return Object.hasOwn(EFFORT_ALIASES, raw) ? EFFORT_ALIASES[raw] : ""
 }
 
 /** 估算一个 Chat Completions 请求的 prompt tokens */

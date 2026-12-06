@@ -22,6 +22,7 @@ import {
   estimateTokensFromText,
   lastUserText,
   normalizeMessages,
+  resolveEffort,
   sseData,
 } from "./pure.mjs"
 import { LoginRequiredError } from "./cli.mjs"
@@ -125,7 +126,9 @@ export function createFetch({ getAuth, pool, settings = {}, log } = {}) {
     const cwd = chooseCwd(decodeWorkDir(headers), settings.cwd)
     const conversation = conversationKey(headers, body, cwd)
     const model = String(body.model ?? "").replace(/^.*\//, "") || DEFAULT_MODEL_ID
-    const effort = String(body.reasoning_effort ?? body.reasoning?.effort ?? settings.effort ?? "").trim()
+    // 强度可能来自请求体（OpenAI/Responses 的 reasoning_effort）或 magpie
+    // 的 X-Magpie-Effort 头：网关转发插件请求时把用户选的档位放在那里。
+    const effort = resolveEffort({ body, headers, settings })
 
     // 第一次见这个 conversation（或工作目录变了、session 要重建）时带上完整
     // 上下文；之后的轮次 ACP session 自己有记忆。

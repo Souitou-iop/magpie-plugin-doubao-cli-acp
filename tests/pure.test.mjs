@@ -10,6 +10,7 @@ import {
   parseAuthStatus,
   parseModelList,
   permissionChoice,
+  resolveEffort,
   staticModels,
 } from "../src/pure.mjs"
 
@@ -113,4 +114,36 @@ test("isPathInside 处理前缀和父目录", () => {
 test("estimateInputTokens 非零", () => {
   const n = estimateInputTokens({ messages: [{ role: "user", content: "hello world" }] })
   assert.ok(n > 0)
+})
+
+test("modelsMap 把 CLI 的 efforts 变成 magpie 的可选强度", () => {
+  const models = modelsMap(parseModelList({
+    ok: true,
+    result: {
+      models: [
+        { id: "auto", name: "Auto", is_default: true, efforts: ["low", "medium", "high"] },
+        { id: "plain", name: "Plain", efforts: [] },
+      ],
+    },
+  }))
+  // magpie 只认 variants 的键名，值由它自己写成 reasoning_effort
+  assert.deepEqual(Object.keys(models.auto.variants), ["low", "medium", "high"])
+  assert.equal(models.auto.capabilities.reasoning, true)
+  // 没有档位的模型不装作有
+  assert.equal(models.plain.variants, undefined)
+  assert.equal(models.plain.capabilities.reasoning, false)
+  // 兜底模型也有档位，登录前就能选
+  assert.deepEqual(Object.keys(staticModels().auto.variants), ["low", "medium", "high"])
+})
+
+test("resolveEffort 取请求体、magpie 头和默认值", () => {
+  const headers = (v) => new Headers(v ? { "x-magpie-effort": v } : {})
+  assert.equal(resolveEffort({ body: { reasoning_effort: "high" }, headers: headers("low") }), "high")
+  assert.equal(resolveEffort({ body: { reasoning: { effort: "max" } }, headers: headers() }), "max")
+  assert.equal(resolveEffort({ body: {}, headers: headers("xhigh") }), "xhigh")
+  assert.equal(resolveEffort({ body: {}, headers: headers(), settings: { effort: "medium" } }), "medium")
+  assert.equal(resolveEffort({ body: { reasoning_effort: "minimal" } }), "low")
+  assert.equal(resolveEffort({ body: { reasoning_effort: "none" } }), "")
+  assert.equal(resolveEffort({ body: { reasoning_effort: "ultra" } }), "")
+  assert.equal(resolveEffort({}), "")
 })

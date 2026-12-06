@@ -89,6 +89,33 @@ test("loader.fetch 流式走 ACP 并返回 SSE", async () => {
   await plugin.auth.loader // noop
 })
 
+test("loader.fetch 把 magpie 选的思考强度设进 ACP session", async () => {
+  process.env.MOCK_DOUBAO_LOGGED_IN = "1"
+  const wd = tmpDir()
+  const ctx = fakeCtx()
+  const plugin = await DoubaoAcpPlugin(ctx, { binPath: MOCK, idleTimeoutMs: 200 })
+  const loaded = await plugin.auth.loader(async () => ({ access: "x", uid: "mock" }))
+  const res = await loaded.fetch(new Request("http://local/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-magpie-work-dir": encodeURIComponent(wd),
+      "x-doubao-conversation": "conv-effort",
+      // magpie 的网关把用户选的档位放在这个头里
+      "x-magpie-effort": "high",
+    },
+    body: JSON.stringify({
+      model: "mock-pro",
+      stream: true,
+      messages: [{ role: "user", content: "你好" }],
+    }),
+  }))
+  assert.equal(res.status, 200)
+  const text = await readAll(res)
+  assert.match(text, /effort=high/)
+  assert.match(text, /model=mock-pro/)
+})
+
 test("loader.fetch 支持 Responses API 流式", async () => {
   process.env.MOCK_DOUBAO_LOGGED_IN = "1"
   const wd = tmpDir()
