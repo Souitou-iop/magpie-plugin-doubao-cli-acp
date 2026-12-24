@@ -93,6 +93,11 @@ if (argv[0] === "acp" && argv[1] === "serve") {
       return
     }
     if (msg.method === "session/new") {
+      // 复现 doubao-cli 2.41.1 的 ACP 硬伤：session/new 恒定 -32603
+      if (process.env.MOCK_DOUBAO_ACP_BROKEN === "1") {
+        out({ jsonrpc: "2.0", id: msg.id, error: { code: -32603, message: '"invalid argument"' } })
+        return
+      }
       const sessionId = `mock-session-${nextSession++}`
       sessions.set(sessionId, { cwd: msg.params?.cwd || "" })
       out({
@@ -199,6 +204,104 @@ if (argv[0] === "acp" && argv[1] === "serve") {
   // keep alive
   setInterval(() => {}, 1000)
   await new Promise(() => {})
+}
+
+
+// ── `doubao -p --output-format stream-json`（插件回退链路用的形态） ──────────
+if (argv[0] === "-p") {
+  const readFlag = (name) => {
+    const i = argv.indexOf(name)
+    return i >= 0 && i + 1 < argv.length ? argv[i + 1] : ""
+  }
+  const argLog = process.env.MOCK_DOUBAO_ARGV_FILE
+  if (argLog) {
+    try { fs.appendFileSync(argLog, `${JSON.stringify(argv)}\n`) } catch {}
+  }
+
+  // `-p -`：提示词从 stdin 读
+  let promptText = argv[1] === "-" ? "" : String(argv[1] ?? "")
+  if (argv[1] === "-") {
+    promptText = await new Promise((resolve) => {
+      let buf = ""
+      process.stdin.setEncoding("utf8")
+      process.stdin.on("data", (c) => { buf += c })
+      process.stdin.on("end", () => resolve(buf))
+    })
+  }
+
+  // 测试看门狗：完全不输出，或不退出
+  const silentMs = Number(process.env.MOCK_DOUBAO_CLI_SILENT_MS || 0)
+  if (silentMs > 0) await new Promise((r) => setTimeout(r, silentMs))
+
+  const resumed = readFlag("--resume")
+  const sessionId = resumed || `mock-cli-session-${process.pid}`
+  const mode = readFlag("--permission-mode")
+  const model = readFlag("--model")
+
+  // stdout 里混日志行：插件必须过滤掉，否则解析会崩
+  console.log(`[cli-chat] {"level":"info","eventName":"cli_dispatch_authorization"}`)
+  console.log(JSON.stringify({ type: "system", subtype: "init", session_id: sessionId }))
+
+  // 卡死：已经 init 过（第一行看门狗放行），之后既不出字也不退出
+  if (process.env.MOCK_DOUBAO_CLI_STALL === "1") {
+    setInterval(() => {}, 1000)
+    await new Promise(() => {})
+  }
+
+  // 吐一段字之后挂住不动：模拟「长任务跑到一半被时长上限掐掉」
+  if (process.env.MOCK_DOUBAO_CLI_TEXT_THEN_HANG === "1") {
+    for (const piece of ["已经干了一半的活", "，剩下的没跑完。"]) {
+      console.log(JSON.stringify({
+        type: "stream_event",
+        session_id: sessionId,
+        event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: piece } },
+      }))
+    }
+    setInterval(() => {}, 1000)
+    await new Promise(() => {})
+  }
+
+  // 模拟真实的引导耗时：init 已出，但要等一会儿才开始吐字
+  const slowMs = Number(process.env.MOCK_DOUBAO_CLI_SLOW_MS || 0)
+  if (slowMs > 0) await new Promise((r) => setTimeout(r, slowMs))
+
+  if (process.env.MOCK_DOUBAO_CLI_ERROR === "1") {
+    console.log(JSON.stringify({
+      type: "result",
+      subtype: "error_during_execution",
+      is_error: true,
+      session_id: sessionId,
+      result: { type: "text", content: "mock: 模型侧报错" },
+    }))
+    process.exit(0)
+  }
+
+  const pieces = [
+    resumed ? "续接。" : "首次。",
+    `mode=${mode} model=${model}`,
+    `prompt=${promptText.slice(0, 40)}`,
+  ]
+  for (const piece of pieces) {
+    console.log(JSON.stringify({
+      type: "stream_event",
+      session_id: sessionId,
+      event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: piece } },
+    }))
+  }
+  const said = pieces.join("")
+  console.log(JSON.stringify({
+    type: "assistant",
+    session_id: sessionId,
+    message: { id: "mock-msg", role: "assistant", content: [{ type: "text", text: said }] },
+  }))
+  console.log(JSON.stringify({
+    type: "result",
+    subtype: "success",
+    is_error: false,
+    session_id: sessionId,
+    result: { type: "text", content: said },
+  }))
+  process.exit(0)
 }
 
 console.error(`mock doubao: unsupported args ${JSON.stringify(argv)}`)

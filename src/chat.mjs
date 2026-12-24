@@ -172,7 +172,7 @@ export function createFetch({ getAuth, pool, settings = {}, log } = {}) {
           choices: [{
             index: 0,
             message: { role: "assistant", content: text },
-            finish_reason: result?.stopReason === "max_tokens" ? "length" : "stop",
+            finish_reason: result?.stopReason === "max_tokens" || result?.stopReason === "timeout" ? "length" : "stop",
           }],
           usage: {
             prompt_tokens: promptTokens,
@@ -226,7 +226,8 @@ export function createFetch({ getAuth, pool, settings = {}, log } = {}) {
             emit(chatChunk({ id, created, model: requestedModel, delta: { content: chunk } }))
           },
         }).then((result) => {
-          const finishReason = result?.stopReason === "max_tokens" ? "length"
+          // timeout = 到了时长上限，按截断返回，让上层知道这不是完整答案
+          const finishReason = result?.stopReason === "max_tokens" || result?.stopReason === "timeout" ? "length"
             : result?.stopReason === "cancelled" ? "stop"
               : "stop"
           emit(chatChunk({

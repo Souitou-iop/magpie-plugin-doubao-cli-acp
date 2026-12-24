@@ -20,7 +20,7 @@ import {
   DEFAULT_IDLE_TIMEOUT_MS,
   DEFAULT_PROMPT_TIMEOUT_MS,
 } from "./constants.mjs"
-import { isPathInside, permissionChoice } from "./pure.mjs"
+import { cliPermissionMode, isPathInside, permissionChoice } from "./pure.mjs"
 import { LoginRequiredError, spawnSpec } from "./cli.mjs"
 
 const MAX_LINE = 32 * 1024 * 1024
@@ -215,7 +215,7 @@ let poolSeq = 0
  *   binary        findDoubaoBinary() 的结果 {path, kind}
  *   model        可选：启动参数 --model
  *   effort       可选：启动参数 --effort
- *   permissionMode  default | auto | plan | bypass_permissions
+ *   permissionMode  default | auto | plan | bypass_permissions（映射成 CLI 的 ask_always/ask_risky/always_allow）
  *   autoApprove   none | read | workspace | all
  *   allowDelete   boolean
  *   idleTimeoutMs
@@ -262,7 +262,10 @@ export class DoubaoAcpPool {
     const args = ["acp", "serve"]
     if (this.settings.model) args.push("--model", String(this.settings.model))
     if (this.settings.effort) args.push("--effort", String(this.settings.effort))
-    if (this.settings.permissionMode) args.push("--permission-mode", String(this.settings.permissionMode))
+    // 插件档位（default/auto/plan/bypass_permissions）不等于 CLI 的取值，
+    // 原样透传会被静默忽略；这里统一映射成 ask_always/ask_risky/always_allow
+    const permissionMode = cliPermissionMode(this.settings.permissionMode)
+    if (permissionMode) args.push("--permission-mode", permissionMode)
     const spec = spawnSpec(this.binary, args)
     const child = spawn(spec.file, spec.args, {
       stdio: ["pipe", "pipe", "pipe"],

@@ -188,7 +188,7 @@ magpie plugin options /path/to/magpie-plugin-doubao-cli-acp '{"autoApprove":"wor
 | `browserPath` | `""` | 显式指定登录用浏览器可执行文件（也可以设 `MAGPIE_DOUBAO_BROWSER`）；不填自动找 Chrome / Edge / Chromium / Brave / Arc / Tabbit |
 | `cwd` | `""` | 固定工作目录；不填则用 magpie 传来的 `X-Magpie-Work-Dir` |
 | `protocol` | `"responses"` | 模型协议：`responses`（`@ai-sdk/openai`）或 `chat`（`@ai-sdk/openai-compatible`） |
-| `permissionMode` | `"auto"` | 传给 `doubao acp serve --permission-mode`：`default` / `auto` / `plan` / `bypass_permissions` |
+| `permissionMode` | `"auto"` | 权限档。可写插件档位 `default` / `auto` / `plan` / `bypass_permissions`，也可直接写 CLI 原生值 `ask_always` / `ask_risky` / `always_allow`；插件负责映射（见下） |
 | `autoApprove` | `"workspace"` | `none` / `read` / `workspace` / `all`，见下 |
 | `allowDelete` | `false` | workspace 模式下是否允许删除 cwd 内文件 |
 | `effort` | `""` | 默认推理强度。通常不用设：模型菜单里选的档位会随请求发过来（`reasoning_effort` 或 magpie 的 `X-Magpie-Effort` 头），这里只是没选时的兜底 |
@@ -197,7 +197,29 @@ magpie plugin options /path/to/magpie-plugin-doubao-cli-acp '{"autoApprove":"wor
 | `contextWindow` | `200000` | 声明给 agent 的上下文窗口 |
 | `outputTokens` | `64000` | 声明给 agent 的输出上限 |
 | `idleTimeoutMs` | `600000` | ACP 进程空闲回收时间 |
-| `promptTimeoutMs` | `1800000` | 单轮 prompt 超时 |
+| `promptTimeoutMs` | `3600000` | 单轮 prompt 超时；到点后已产出的内容按截断返回，不会丢 |
+| `cliFirstEventTimeoutMs` | `120000` | 回退通道启动后多久必须吐出第一行输出，`0` 表示关闭 |
+| `cliIdleTimeoutMs` | `600000` | 回退通道连续多久没有任何输出就判定卡死，`0` 表示关闭 |
+| `cliMaxConcurrency` | `1` | 同一时间最多跑几个 `doubao -p`，多出来的排队；排队中被取消的请求不会再起进程 |
+
+`cliMaxConcurrency` 默认 1 的理由：每个 `doubao -p` 都是一次完整的 agent 引导（几十个 MCP 工具、远程 skill 安装、上下文装配），
+几个一起跑会互相抢 CPU 和共享后台服务，结果是每一个都慢得像卡住，然后一起撞上超时。
+如果你的机器性能够、而且确实需要多个 agent 同时用这个 provider，可以调到 2。
+
+`cliFirstEventTimeoutMs` 和 `cliIdleTimeoutMs` 是回退通道（`doubao -p`）的两级看门狗。
+`-p` 形态下一次普通请求在吐第一个字之前可能安静 60 秒以上（上下文装配、MCP 工具清单加载），
+所以不能拿「多久没出字」当卡死；但真的挂住时是一行输出都没有，这时等满 30 分钟毫无意义。
+第一行都没等到通常意味着共享后台服务出了问题，报错里会直接给出排查命令。
+
+`permissionMode` 映射（`doubao` 只认右边三个值，早期版本把左边原样传过去，
+非法值被静默忽略，等于设置没生效）：
+
+| 插件档位 | 传给 CLI |
+| --- | --- |
+| `default` | `ask_always` |
+| `auto`（默认） | `ask_risky` |
+| `plan` | `ask_always` |
+| `bypass_permissions` | `always_allow` |
 
 `autoApprove` 策略：
 
@@ -252,6 +274,7 @@ magpie plugin options /path/to/magpie-plugin-doubao-cli-acp '{"protocol":"chat"}
 | `src/webquota.mjs` | 豆包网页会话 → `/alice/commerce/...` → magpie 额度窗口 |
 | `src/webcookie.mjs` | 额度凭据的本地保管（0600），重登不丢 |
 | `src/acp.mjs` | ACP v1 JSON-RPC 客户端、进程池、session、权限与 fs 请求 |
+| `src/cli-pool.mjs` | ACP 不可用时的回退传输层（`doubao -p`）与 `HybridPool` 降级判定 |
 | `src/chat.mjs` | Responses / Chat Completions → ACP prompt → 对应 SSE |
 | `src/pure.mjs` | 消息解析、提示词拼装、模型目录、权限决策 |
 | `src/constants.mjs` | 常量与默认值 |
@@ -286,6 +309,14 @@ node -e "import('./src/cli.mjs').then(m=>console.log(m.findDoubaoBinary()))"
 说明找到的可执行文件把参数转给了已在运行的实例（Tabbit 的 `launcher` 就是这种）。
 插件会优先选 bundle 里真正的二进制；装在外置盘或非标准位置时，用 `browserPath`
 指向真正的可执行文件，或改用「粘贴额度 Cookie」。
+
+**日志里出现「doubao ACP 不可用…已切到 doubao -p 非交互通道」**
+
+说明 ACP 这条链路本身挂了，插件已经自动换了传输层，对话可以继续用。已知的
+触发条件是 `@bytedance/doubao-cli` 2.41.1 的 `session/new` 恒定返回
+`-32603 "invalid argument"`。回退链路的代价：每轮起一个新进程（MCP 初始化开销
+重付一遍，机器上挂着连不通的 MCP connector 时会明显变慢），并且没有 ACP 的
+`session/request_permission` 反查。cli 侧修好后重启插件会自动回到 ACP。
 
 **模型列表是空的 / 只有 auto**
 

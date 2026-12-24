@@ -36,6 +36,9 @@
 import { pathToFileURL } from "node:url"
 import {
   API_BASE,
+  DEFAULT_CLI_FIRST_EVENT_TIMEOUT_MS,
+  DEFAULT_CLI_IDLE_TIMEOUT_MS,
+  DEFAULT_CLI_MAX_CONCURRENCY,
   DEFAULT_CONTEXT_WINDOW,
   DEFAULT_IDLE_TIMEOUT_MS,
   DEFAULT_MODEL_ID,
@@ -60,7 +63,8 @@ import {
   startLogin,
   waitForAuth,
 } from "./src/cli.mjs"
-import { DoubaoAcpPool, registerPool } from "./src/acp.mjs"
+import { registerPool } from "./src/acp.mjs"
+import { HybridPool } from "./src/cli-pool.mjs"
 import { createFetch, chatHeaders } from "./src/chat.mjs"
 import { launchLoginBrowser, setBrowserPath, waitForLoginCookies } from "./src/browser-login.mjs"
 import { cookieHeaderFromCookies, readWebQuota } from "./src/webquota.mjs"
@@ -75,8 +79,20 @@ function positive(value, fallback) {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback
 }
 
+/** 允许 0：0 表示「关掉这项超时」 */
+function nonNegative(value, fallback) {
+  if (value === undefined || value === null || value === "") return fallback
+  const n = Number(value)
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback
+}
+
 function normalizeSettings(options = {}) {
-  const permissionModes = new Set(["default", "auto", "plan", "bypass_permissions"])
+  // 前四个是插件/Codex 的档位命名；后三个是 doubao CLI 的原生取值。
+  // 两者都接受，最终都会经 cliPermissionMode() 映射成 CLI 认的值。
+  const permissionModes = new Set([
+    "default", "auto", "plan", "bypass_permissions",
+    "ask_always", "ask_risky", "always_allow",
+  ])
   const approveModes = new Set(["none", "read", "workspace", "all"])
   return {
     binPath: typeof options?.binPath === "string" ? options.binPath.trim() : "",
@@ -94,6 +110,13 @@ function normalizeSettings(options = {}) {
     outputTokens: positive(options?.outputTokens, DEFAULT_OUTPUT_TOKENS),
     idleTimeoutMs: positive(options?.idleTimeoutMs, DEFAULT_IDLE_TIMEOUT_MS),
     promptTimeoutMs: positive(options?.promptTimeoutMs, DEFAULT_PROMPT_TIMEOUT_MS),
+    // 两级看门狗：0 表示关掉（老用户没有这两个选项时用默认值）
+    cliFirstEventTimeoutMs: nonNegative(
+      options?.cliFirstEventTimeoutMs,
+      DEFAULT_CLI_FIRST_EVENT_TIMEOUT_MS,
+    ),
+    cliIdleTimeoutMs: nonNegative(options?.cliIdleTimeoutMs, DEFAULT_CLI_IDLE_TIMEOUT_MS),
+    cliMaxConcurrency: positive(options?.cliMaxConcurrency, DEFAULT_CLI_MAX_CONCURRENCY),
     maxPromptChars: positive(options?.maxPromptChars, 240_000),
   }
 }
@@ -134,7 +157,9 @@ export const DoubaoAcpPlugin = async (ctx = {}, options = {}) => {
 
   setBrowserPath(settings.browserPath)
   let binary = findDoubaoBinary({ explicit: settings.binPath })
-  const pool = registerPool(new DoubaoAcpPool({ binary, settings, log }))
+  // HybridPool：优先 `doubao acp serve`；遇到 2.41.1 上 session/new 的
+  // `-32603 invalid argument` 这类链路级故障时，自动落到 `doubao -p`。
+  const pool = registerPool(new HybridPool({ binary, settings, log }))
 
   const refreshBinary = () => {
     const found = findDoubaoBinary({ explicit: settings.binPath })

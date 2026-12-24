@@ -1,5 +1,59 @@
 # Changelog
 
+## 0.2.12 — 2026-12-24
+
+- 修：跑到时长上限时把整轮产出扔掉了。`doubao -p` 是真在干活的任务（实测一次超时
+  请求 30 分钟里跑了 ~690 次 `bash`，最后停在「已输出 1035 字」），但超时那一刻走的是
+  `fail()`，上游只看到一个失败，于是同样的活从头再跑一遍，又烧半小时。现在攒着已经
+  吐出来的正文，到达 `promptTimeoutMs` 或卡死看门狗时改成 `stopReason: "timeout"` +
+  `truncated: true` 的截断返回，`finish_reason` 给 `length`，日志里记一句
+  「已产出 N 字，按截断内容返回」。一个字都没吐出来的超时照旧报错。
+
+  顺带确认：超时计时从拿到并发名额之后才开始，排队等待不占这段预算。
+
+- 改：`promptTimeoutMs` 默认值从 1800 秒提到 3600 秒。30 分钟对真在干活的 agent 任务
+  不够用，到点截断虽然不丢结果，但任务还是没跑完。想改回去直接配这个选项即可。
+
+## 0.2.11 — 2026-12-22
+
+- 修：回退通道没有并发上限。多个 agent（pi、claude…）同时打过来时插件会
+  一口气起 N 个 `doubao -p`，每个都是完整的 agent 引导，互相抢 CPU 和共享后台
+  服务，最后一起撞上超时。现在加了全局信号量 `cliMaxConcurrency`（默认 1），
+  多出来的请求排队并记一条「排队中 · 前面还有 N 个」；排队中被取消的请求不会
+  再起进程。
+
+- 修：回退通道（`doubao -p`）以前只在总超时上等，卡住时先白等 30 分钟才报错。
+  现在加了两级看门狗：`cliFirstEventTimeoutMs`（默认 120s，启动后一行输出都没有就直接
+  失败，并提示去查共享后台服务）和 `cliIdleTimeoutMs`（默认 600s，连续没有输出判定卡死），
+  另外每 30 秒往日志里报一次「进行中 / 最后事件 / 已输出字数」。
+  超时信息里也会带上最后见到的事件，不再只是一句「超时（1800s）」。
+
+  这个改动来自真实观测：一次「只回复 ok」的请求，`system/init` 出现在 2 秒，第一个字
+  出现在 64 秒，中间 62 秒 stdout 一行都没有——但进程本身 0.01 秒后就正常退出了，
+  所以问题不是收尾卡住，而是出字前的沉默期没有和「真挂住」区分开。
+
+## 0.2.9 — 2026-12-21
+
+- 修：`--permission-mode` 一直在传非法值。插件选项沿用 magpie/Codex 的
+  `default` / `auto` / `plan` / `bypass_permissions`，却原样透传给
+  `doubao`，而 CLI 只认 `ask_always` / `ask_risky` / `always_allow`。
+  非法值不会报错，只是被静默忽略，于是「我在插件里设了权限档」这件事从来没
+  生效过。现在统一经 `cliPermissionMode()` 映射；配置里直接写 CLI 原生值也认。
+
+- 新：ACP 链路级故障时自动降级到 `doubao -p`。`@bytedance/doubao-cli`
+  2.41.1 在部分机器上 `session/new` 恒定返回
+  `{"code":-32603,"message":"\"invalid argument\""}`——换 cwd、换
+  clientCapabilities、换权限档、清空甚至删除本地会话库都无效，而同一份二进制
+  用 `doubao -p` 完全正常。插件此前只能把这条错误丢给用户。现在
+  `HybridPool` 会先试 ACP，撞上 `acp_error` / `acp_session`（或连续两次
+  `acp_timeout`）就整体切到 `doubao -p --output-format stream-json`，
+  并在日志里说明切换原因；降级是黏性的，ACP 恢复（`dispose` 后）才重试。
+
+  回退链路把提示词走 stdin（`-p -`）以避开 ARG_MAX，用
+  `--resume <session_id>` 续上下文，并过滤 stdout 里混着的 `[cli-chat]` 日志行。
+
+- 文档：`permissionMode` 选项补上映射关系；故障排查补 ACP 降级一节。
+
 ## 0.2.8 — 2026-12-06
 
 - 修：模型条目不再声明 `reasoning: false`。以前每个模型都说自己不思考，magpie

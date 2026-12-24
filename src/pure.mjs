@@ -407,3 +407,28 @@ export function chatChunk({ id, created, model, delta = {}, finishReason = null 
     choices: [{ index: 0, delta, finish_reason: finishReason }],
   }
 }
+
+// ---- CLI 参数映射 -----------------------------------------------------------
+//
+// 插件选项里沿用 magpie/Codex 那套档位命名（default / auto / plan /
+// bypass_permissions），但 `doubao` 只认 ask_always / ask_risky /
+// always_allow。早先的代码把插件值原样塞给 `--permission-mode`，
+// 于是默认的 `auto` 每次都被当作非法值（CLI 静默忽略，实际落回它自己的
+// 默认档），既有配置等于没生效。
+const CLI_PERMISSION_MODES = {
+  default: "ask_always",
+  auto: "ask_risky",
+  plan: "ask_always",
+  bypass_permissions: "always_allow",
+  // 已经写成 CLI 原生值的配置原样放行（老配置/手写配置）
+  ask_always: "ask_always",
+  ask_risky: "ask_risky",
+  always_allow: "always_allow",
+}
+
+/** 插件档位 → `doubao --permission-mode` 的合法取值；无法识别时返回空串 */
+export function cliPermissionMode(mode) {
+  const key = String(mode ?? "").trim()
+  if (!key) return ""
+  return CLI_PERMISSION_MODES[key] ?? ""
+}
